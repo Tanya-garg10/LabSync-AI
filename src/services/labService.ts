@@ -1,22 +1,14 @@
 import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
+  addDocTo,
+  deleteDocById,
+  getDocById,
   increment,
-  runTransaction,
+  listDocs,
   serverTimestamp,
-  setDoc,
-  updateDoc,
-} from 'firebase/firestore';
-import type { User } from 'firebase/auth';
-import {
-  BOOTSTRAPPED_ADMIN_EMAIL,
-  db,
-  handleFirestoreError,
-  OperationType,
-} from '../lib/firebase';
+  setDocById,
+  updateDocById,
+} from '../lib/localDb';
+import { handleFirestoreError, OperationType } from '../lib/firebase';
 import { computeSlotIndices, timeToMinutes, validateBookingRequest } from '../lib/bookingUtils';
 import {
   Booking,
@@ -33,28 +25,29 @@ import {
   WaitlistEntry,
 } from '../types/lab';
 
+export interface LocalIdentity {
+  uid: string;
+  email?: string | null;
+  displayName?: string | null;
+  emailVerified?: boolean;
+}
+
 export async function ensureUserProfile(
-  firebaseUser: User,
+  identity: LocalIdentity,
   registrationMeta?: { displayName?: string; department?: string; requestedRole?: UserRole }
 ): Promise<UserProfile> {
-  const path = `users/${firebaseUser.uid}`;
+  const path = `users/${identity.uid}`;
   try {
-    const userRef = doc(db, 'users', firebaseUser.uid);
-    const snap = await getDoc(userRef);
-
-    if (snap.exists()) {
-      const data = snap.data() as Omit<UserProfile, 'id'>;
-      return { id: snap.id, ...data };
+    const existing = getDocById<Omit<UserProfile, 'id'>>('users', identity.uid);
+    if (existing) {
+      const { id, ...data } = existing;
+      return { id, ...data } as UserProfile;
     }
-
-    const isBootstrapped =
-      firebaseUser.emailVerified &&
-      firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
 
     const displayName = (
       registrationMeta?.displayName?.trim() ||
-      firebaseUser.displayName?.trim() ||
-      firebaseUser.email?.split('@')[0] ||
+      identity.displayName?.trim() ||
+      identity.email?.split('@')[0] ||
       'Lab Member'
     ).slice(0, FIELD_LIMITS.displayNameMax);
 
@@ -63,13 +56,14 @@ export async function ensureUserProfile(
       FIELD_LIMITS.departmentMax
     );
 
-    const requestedRole: UserRole = registrationMeta?.requestedRole || (isBootstrapped ? 'admin' : 'researcher');
-    const assignedRole: UserRole = isBootstrapped ? 'admin' : 'researcher';
+    // Local mode: the device owner is always the lab administrator.
+    const assignedRole: UserRole = 'admin';
+    const requestedRole: UserRole = registrationMeta?.requestedRole || assignedRole;
 
     const payload = {
-      uid: firebaseUser.uid,
+      uid: identity.uid,
       displayName,
-      email: (firebaseUser.email || '').slice(0, FIELD_LIMITS.emailMax),
+      email: (identity.email || '').slice(0, FIELD_LIMITS.emailMax),
       department,
       role: assignedRole,
       requestedRole,
@@ -79,9 +73,8 @@ export async function ensureUserProfile(
       updatedAt: serverTimestamp(),
     };
 
-    await setDoc(userRef, payload);
-    const created = await getDoc(userRef);
-    return { id: created.id, ...(created.data() as Omit<UserProfile, 'id'>) };
+    setDocById('users', identity.uid, payload);
+    return { id: identity.uid, ...payload } as unknown as UserProfile;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -93,7 +86,7 @@ export async function updateOwnProfile(
 ): Promise<void> {
   const path = `users/${uid}`;
   try {
-    await updateDoc(doc(db, 'users', uid), {
+    updateDocById('users', uid, {
       displayName: updates.displayName.trim().slice(0, FIELD_LIMITS.displayNameMax),
       department: updates.department.trim().slice(0, FIELD_LIMITS.departmentMax),
       requestedRole: updates.requestedRole,
@@ -119,7 +112,7 @@ export async function adminUpdateUserRole(
     if (updates.department !== undefined) {
       payload.department = updates.department.trim().slice(0, FIELD_LIMITS.departmentMax);
     }
-    await updateDoc(doc(db, 'users', targetUid), payload);
+    updateDocById('users', targetUid, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -134,7 +127,7 @@ export async function createNotification(params: {
 }): Promise<void> {
   const path = 'notifications';
   try {
-    await addDoc(collection(db, 'notifications'), {
+    addDocTo('notifications', {
       userId: params.userId,
       title: params.title.slice(0, FIELD_LIMITS.notificationTitleMax),
       message: params.message.slice(0, FIELD_LIMITS.notificationMessageMax),
@@ -152,7 +145,7 @@ export async function createNotification(params: {
 export async function markNotificationRead(notificationId: string): Promise<void> {
   const path = `notifications/${notificationId}`;
   try {
-    await updateDoc(doc(db, 'notifications', notificationId), { read: true });
+    updateDocById('notifications', notificationId, { read: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -163,7 +156,7 @@ export async function createEquipment(
 ): Promise<string> {
   const path = 'equipment';
   try {
-    const docRef = await addDoc(collection(db, 'equipment'), {
+    return addDocTo('equipment', {
       equipmentCode: data.equipmentCode.trim().slice(0, FIELD_LIMITS.equipmentCodeMax),
       name: data.name.trim().slice(0, FIELD_LIMITS.equipmentNameMax),
       category: data.category,
@@ -183,7 +176,6 @@ export async function createEquipment(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    return docRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -226,7 +218,7 @@ export async function updateEquipment(
       sanitized.nextServiceDate = data.nextServiceDate.slice(0, 32);
     if (data.imageUrl !== undefined) sanitized.imageUrl = data.imageUrl.slice(0, 300);
 
-    await updateDoc(doc(db, 'equipment', equipmentId), sanitized);
+    updateDocById('equipment', equipmentId, sanitized);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -249,7 +241,7 @@ export async function updateEquipmentStatusByTech(
     if (serviceDates?.nextServiceDate !== undefined) {
       payload.nextServiceDate = serviceDates.nextServiceDate.slice(0, 32);
     }
-    await updateDoc(doc(db, 'equipment', equipmentId), payload);
+    updateDocById('equipment', equipmentId, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -258,7 +250,7 @@ export async function updateEquipmentStatusByTech(
 export async function deleteEquipment(equipmentId: string): Promise<void> {
   const path = `equipment/${equipmentId}`;
   try {
-    await deleteDoc(doc(db, 'equipment', equipmentId));
+    deleteDocById('equipment', equipmentId);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -292,7 +284,7 @@ export async function submitBookingRequest(params: {
   const path = 'bookings';
 
   try {
-    const bookingRef = await addDoc(collection(db, 'bookings'), {
+    const bookingId = addDocTo('bookings', {
       equipmentId: params.equipment.id,
       equipmentName: params.equipment.name.slice(0, FIELD_LIMITS.equipmentNameMax),
       userId: params.userId,
@@ -316,10 +308,10 @@ export async function submitBookingRequest(params: {
       title: `Booking Submitted: ${params.equipment.name}`,
       message: `Your reservation request for ${params.date} (${params.startTime}–${params.endTime}) is Pending administrator approval.`,
       category: 'booking_submitted',
-      relatedId: bookingRef.id,
+      relatedId: bookingId,
     });
 
-    return bookingRef.id;
+    return bookingId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -334,59 +326,56 @@ export async function approveBookingAtomic(booking: Booking, adminUid: string): 
   const slots = computeSlotIndices(booking.startMinutes, booking.endMinutes);
 
   try {
-    await runTransaction(db, async (tx) => {
-      const bookingRef = doc(db, 'bookings', booking.id);
-      const bookingSnap = await tx.get(bookingRef);
+    const current = getDocById<Omit<Booking, 'id'>>('bookings', booking.id);
+    if (!current) {
+      throw new Error('Booking record no longer exists.');
+    }
+    if (current.status !== 'Pending') {
+      throw new Error(`Booking cannot be approved because its current status is ${current.status}.`);
+    }
 
-      if (!bookingSnap.exists()) {
-        throw new Error('Booking record no longer exists.');
-      }
+    const eqData = getDocById<Omit<Equipment, 'id'>>('equipment', current.equipmentId);
+    if (!eqData) {
+      throw new Error('Referenced equipment does not exist.');
+    }
+    if (eqData.status === 'Under Maintenance' || eqData.status === 'Offline') {
+      throw new Error(`Cannot approve: ${eqData.name} is currently ${eqData.status}.`);
+    }
 
-      const current = bookingSnap.data() as Omit<Booking, 'id'>;
-      if (current.status !== 'Pending') {
-        throw new Error(`Booking cannot be approved because its current status is ${current.status}.`);
-      }
-
-      const eqRef = doc(db, 'equipment', current.equipmentId);
-      const eqSnap = await tx.get(eqRef);
-      if (!eqSnap.exists()) {
-        throw new Error('Referenced equipment does not exist.');
-      }
-      const eqData = eqSnap.data() as Omit<Equipment, 'id'>;
-      if (eqData.status === 'Under Maintenance' || eqData.status === 'Offline') {
-        throw new Error(`Cannot approve: ${eqData.name} is currently ${eqData.status}.`);
-      }
-
-      // Check all 30-min lock slots atomically BEFORE any writes
-      const slotRefs = slots.map((slotIndex) =>
-        doc(db, 'bookingSlots', `${current.equipmentId}_${current.date}_${slotIndex}`)
+    // Check all 30-min lock slots before claiming them
+    const slotDocs = listDocs<{
+      equipmentId: string;
+      date: string;
+      slotIndex: number;
+      bookingId: string;
+    }>('bookingSlots');
+    const occupied = slotDocs.find(
+      (s) =>
+        s.equipmentId === current.equipmentId &&
+        s.date === current.date &&
+        slots.includes(Number(s.slotIndex))
+    );
+    if (occupied) {
+      throw new Error(
+        `Conflict detected: ${current.equipmentName} already has an Approved reservation overlapping ${current.startTime}–${current.endTime} on ${current.date}.`
       );
-      const slotSnaps = await Promise.all(slotRefs.map((ref) => tx.get(ref)));
+    }
 
-      const occupied = slotSnaps.find((s) => s.exists());
-      if (occupied) {
-        throw new Error(
-          `Conflict detected: ${current.equipmentName} already has an Approved reservation overlapping ${current.startTime}–${current.endTime} on ${current.date}.`
-        );
-      }
-
-      // Atomically claim all slots and update booking to Approved
-      slotRefs.forEach((slotRef, idx) => {
-        tx.set(slotRef, {
-          equipmentId: current.equipmentId,
-          date: current.date,
-          slotIndex: slots[idx],
-          bookingId: booking.id,
-          createdAt: serverTimestamp(),
-        });
+    // Claim all slots and approve the booking
+    for (const slotIndex of slots) {
+      setDocById('bookingSlots', `${current.equipmentId}_${current.date}_${slotIndex}`, {
+        equipmentId: current.equipmentId,
+        date: current.date,
+        slotIndex,
+        bookingId: booking.id,
+        createdAt: serverTimestamp(),
       });
-
-      tx.update(bookingRef, {
-        status: 'Approved',
-        rejectionReason: '',
-        reviewedBy: adminUid,
-        updatedAt: serverTimestamp(),
-      });
+    }
+    updateDocById('bookings', booking.id, {
+      status: 'Approved',
+      rejectionReason: '',
+      reviewedBy: adminUid,
+      updatedAt: serverTimestamp(),
     });
 
     if (!booking.userId.startsWith('demo_')) {
@@ -427,7 +416,7 @@ export async function rejectBooking(
 
   const path = `bookings/${booking.id}`;
   try {
-    await updateDoc(doc(db, 'bookings', booking.id), {
+    updateDocById('bookings', booking.id, {
       status: 'Rejected',
       rejectionReason: cleanReason,
       reviewedBy: adminUid,
@@ -457,44 +446,46 @@ export async function cancelBookingAtomic(
   const slots = computeSlotIndices(booking.startMinutes, booking.endMinutes);
 
   try {
-    await runTransaction(db, async (tx) => {
-      const bookingRef = doc(db, 'bookings', booking.id);
-      const snap = await tx.get(bookingRef);
-      if (!snap.exists()) throw new Error('Booking not found.');
+    const current = getDocById<Omit<Booking, 'id'>>('bookings', booking.id);
+    if (!current) throw new Error('Booking not found.');
+    if (current.status !== 'Pending' && current.status !== 'Approved') {
+      throw new Error(`Cannot cancel a booking that is already ${current.status}.`);
+    }
 
-      const current = snap.data() as Omit<Booking, 'id'>;
-      if (current.status !== 'Pending' && current.status !== 'Approved') {
-        throw new Error(`Cannot cancel a booking that is already ${current.status}.`);
+    if (current.status === 'Approved') {
+      const slotDocs = listDocs<{
+        equipmentId: string;
+        date: string;
+        slotIndex: number;
+        bookingId: string;
+      }>('bookingSlots');
+      for (const s of slotDocs) {
+        if (
+          s.equipmentId === current.equipmentId &&
+          s.date === current.date &&
+          slots.includes(Number(s.slotIndex)) &&
+          s.bookingId === booking.id
+        ) {
+          deleteDocById('bookingSlots', s.id);
+        }
       }
+    }
 
-      if (current.status === 'Approved') {
-        const slotRefs = slots.map((slotIndex) =>
-          doc(db, 'bookingSlots', `${current.equipmentId}_${current.date}_${slotIndex}`)
-        );
-        const slotSnaps = await Promise.all(slotRefs.map((ref) => tx.get(ref)));
-        slotSnaps.forEach((slotSnap, idx) => {
-          if (slotSnap.exists() && slotSnap.data()?.bookingId === booking.id) {
-            tx.delete(slotRefs[idx]);
-          }
-        });
-      }
-
-      if (current.userId === actorUid) {
-        tx.update(bookingRef, {
-          status: 'Cancelled',
-          updatedAt: serverTimestamp(),
-        });
-      } else if (isAdminActor) {
-        tx.update(bookingRef, {
-          status: 'Cancelled',
-          rejectionReason: 'Cancelled by laboratory administrator.',
-          reviewedBy: actorUid,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        throw new Error('Unauthorized to cancel this reservation.');
-      }
-    });
+    if (current.userId === actorUid) {
+      updateDocById('bookings', booking.id, {
+        status: 'Cancelled',
+        updatedAt: serverTimestamp(),
+      });
+    } else if (isAdminActor) {
+      updateDocById('bookings', booking.id, {
+        status: 'Cancelled',
+        rejectionReason: 'Cancelled by laboratory administrator.',
+        reviewedBy: actorUid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      throw new Error('Unauthorized to cancel this reservation.');
+    }
 
     if (!booking.userId.startsWith('demo_')) {
       await createNotification({
@@ -520,13 +511,13 @@ export async function completeBooking(booking: Booking, adminUid: string): Promi
   const path = `bookings/${booking.id}`;
   const durationHours = Number(((booking.endMinutes - booking.startMinutes) / 60).toFixed(1));
   try {
-    await updateDoc(doc(db, 'bookings', booking.id), {
+    updateDocById('bookings', booking.id, {
       status: 'Completed',
       rejectionReason: '',
       reviewedBy: adminUid,
       updatedAt: serverTimestamp(),
     });
-    await updateDoc(doc(db, 'equipment', booking.equipmentId), {
+    updateDocById('equipment', booking.equipmentId, {
       usageHours: increment(durationHours),
       updatedAt: serverTimestamp(),
     });
@@ -551,7 +542,7 @@ export async function createMaintenanceRecord(params: {
 }): Promise<string> {
   const path = 'maintenanceRecords';
   try {
-    const ref = await addDoc(collection(db, 'maintenanceRecords'), {
+    const recordId = addDocTo('maintenanceRecords', {
       equipmentId: params.equipment.id,
       equipmentName: params.equipment.name.slice(0, FIELD_LIMITS.equipmentNameMax),
       type: params.type,
@@ -581,10 +572,10 @@ export async function createMaintenanceRecord(params: {
       title: `${params.type}: ${params.equipment.name}`,
       message: `${params.title} (${params.severity} severity) logged with status ${params.status}.`,
       category: params.type === 'Fault Report' ? 'fault_reported' : 'maintenance_scheduled',
-      relatedId: ref.id,
+      relatedId: recordId,
     });
 
-    return ref.id;
+    return recordId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -604,7 +595,7 @@ export async function updateMaintenanceRecord(
 ): Promise<void> {
   const path = `maintenanceRecords/${record.id}`;
   try {
-    await updateDoc(doc(db, 'maintenanceRecords', record.id), {
+    updateDocById('maintenanceRecords', record.id, {
       status: updates.status,
       severity: updates.severity,
       assignedTo: updates.assignedTo.slice(0, FIELD_LIMITS.idMax),
@@ -638,14 +629,14 @@ export async function joinWaitlist(params: {
   const docId = `${params.equipment.id}_${params.date}_${params.userId}`;
   const path = `waitlists/${docId}`;
   try {
-    const existingSnap = await getDoc(doc(db, 'waitlists', docId));
-    if (existingSnap.exists() && existingSnap.data()?.status !== 'Cancelled') {
+    const existing = getDocById<{ status: string }>('waitlists', docId);
+    if (existing && existing.status !== 'Cancelled') {
       throw new Error(
         `You are already on the waitlist for ${params.equipment.name} on ${params.date}. Duplicate waitlist entries are prevented.`
       );
     }
 
-    await setDoc(doc(db, 'waitlists', docId), {
+    setDocById('waitlists', docId, {
       equipmentId: params.equipment.id,
       equipmentName: params.equipment.name.slice(0, FIELD_LIMITS.equipmentNameMax),
       userId: params.userId,
@@ -672,7 +663,7 @@ export async function joinWaitlist(params: {
 export async function cancelWaitlistEntry(waitlistId: string): Promise<void> {
   const path = `waitlists/${waitlistId}`;
   try {
-    await updateDoc(doc(db, 'waitlists', waitlistId), {
+    updateDocById('waitlists', waitlistId, {
       status: 'Cancelled',
       updatedAt: serverTimestamp(),
     });
@@ -684,7 +675,7 @@ export async function cancelWaitlistEntry(waitlistId: string): Promise<void> {
 export async function notifyWaitlistEntry(entry: WaitlistEntry): Promise<void> {
   const path = `waitlists/${entry.id}`;
   try {
-    await updateDoc(doc(db, 'waitlists', entry.id), {
+    updateDocById('waitlists', entry.id, {
       status: 'Notified',
       updatedAt: serverTimestamp(),
     });

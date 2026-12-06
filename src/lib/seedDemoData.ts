@@ -1,15 +1,11 @@
 import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  query,
+  deleteDocById,
+  getDocById,
+  listDocs,
   serverTimestamp,
-  where,
-  writeBatch,
-} from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+  setDocById,
+} from './localDb';
+import { handleFirestoreError, OperationType } from './firebase';
 import { addDaysIso, computeSlotIndices, getTodayIso } from './bookingUtils';
 
 export const DEMO_IMAGES = {
@@ -25,8 +21,8 @@ export const DEMO_IMAGES = {
 
 export async function isDemoSeeded(): Promise<boolean> {
   try {
-    const snap = await getDoc(doc(db, 'meta', 'demoState'));
-    return snap.exists() && snap.data()?.demoSeeded === true;
+    const doc = getDocById<{ demoSeeded?: boolean }>('meta', 'demoState');
+    return doc?.demoSeeded === true;
   } catch {
     return false;
   }
@@ -41,41 +37,28 @@ async function purgeExistingDemoDocs(adminUid: string): Promise<void> {
     'users',
   ];
 
-  const deleteBatch = writeBatch(db);
-  let deleteCount = 0;
-
   for (const colName of collectionsToClean) {
-    const snap = await getDocs(
-      query(collection(db, colName), where('isDemo', '==', true), limit(100))
-    );
-    for (const d of snap.docs) {
-      deleteBatch.delete(d.ref);
-      deleteCount += 1;
+    const docs = listDocs<{ isDemo?: boolean }>(colName);
+    for (const d of docs) {
+      if (d.isDemo === true) {
+        deleteDocById(colName, d.id);
+      }
     }
   }
 
-  // Notifications allow list requires resource.data.userId == request.auth.uid
-  const notifSnap = await getDocs(
-    query(collection(db, 'notifications'), where('userId', '==', adminUid), limit(100))
-  );
-  for (const d of notifSnap.docs) {
-    if (d.data().isDemo === true) {
-      deleteBatch.delete(d.ref);
-      deleteCount += 1;
+  const notifs = listDocs<{ userId?: string; isDemo?: boolean }>('notifications');
+  for (const d of notifs) {
+    if (d.userId === adminUid && d.isDemo === true) {
+      deleteDocById('notifications', d.id);
     }
   }
 
-  const slotSnap = await getDocs(query(collection(db, 'bookingSlots'), limit(200)));
-  for (const s of slotSnap.docs) {
-    const bookingId = String(s.data().bookingId || '');
+  const slots = listDocs<{ bookingId?: string }>('bookingSlots');
+  for (const s of slots) {
+    const bookingId = String(s.bookingId || '');
     if (bookingId.startsWith('demo_')) {
-      deleteBatch.delete(s.ref);
-      deleteCount += 1;
+      deleteDocById('bookingSlots', s.id);
     }
-  }
-
-  if (deleteCount > 0) {
-    await deleteBatch.commit();
   }
 }
 
@@ -85,15 +68,10 @@ export async function seedDemoDataset(adminUid: string): Promise<{ seeded: boole
   const yesterday = addDaysIso(today, -1);
   const twoDaysAgo = addDaysIso(today, -2);
   const threeDaysOut = addDaysIso(today, 3);
-  let stepPath = 'demoSeed:purge';
 
   try {
-    // Ensure any partial/stale demo records are removed so all writes are valid creates
+    // Ensure any partial/stale demo records are removed so all writes are clean creates
     await purgeExistingDemoDocs(adminUid);
-
-    stepPath = 'demoSeed:batch1';
-    // Batch 1: Create demo users and equipment first so firestore.rules exists(/equipment/...) succeeds for Batch 2
-    const batch1 = writeBatch(db);
 
     const demoUsers = [
       {
@@ -132,7 +110,7 @@ export async function seedDemoDataset(adminUid: string): Promise<{ seeded: boole
     ];
 
     for (const u of demoUsers) {
-      batch1.set(doc(db, 'users', u.id), {
+      setDocById('users', u.id, {
         uid: u.uid,
         displayName: u.displayName,
         email: u.email,
@@ -311,19 +289,13 @@ export async function seedDemoDataset(adminUid: string): Promise<{ seeded: boole
 
     for (const eq of demoEquipment) {
       const { id, ...eqPayload } = eq;
-      batch1.set(doc(db, 'equipment', id), {
+      setDocById('equipment', id, {
         ...eqPayload,
         isDemo: true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
-
-    await batch1.commit();
-
-    stepPath = 'demoSeed:batch2';
-    // Batch 2: Bookings, bookingSlots, maintenanceRecords, waitlists, notifications, and sentinel doc
-    const batch2 = writeBatch(db);
 
     const demoBookings = [
       {
@@ -458,7 +430,7 @@ export async function seedDemoDataset(adminUid: string): Promise<{ seeded: boole
 
     for (const bk of demoBookings) {
       const { id, ...bkPayload } = bk;
-      batch2.set(doc(db, 'bookings', id), {
+      setDocById('bookings', id, {
         ...bkPayload,
         isDemo: true,
         createdAt: serverTimestamp(),
@@ -469,7 +441,7 @@ export async function seedDemoDataset(adminUid: string): Promise<{ seeded: boole
         const slots = computeSlotIndices(bk.startMinutes, bk.endMinutes);
         for (const s of slots) {
           const slotId = `${bk.equipmentId}_${bk.date}_${s}`;
-          batch2.set(doc(db, 'bookingSlots', slotId), {
+          setDocById('bookingSlots', slotId, {
             equipmentId: bk.equipmentId,
             date: bk.date,
             slotIndex: s,
@@ -552,7 +524,7 @@ export async function seedDemoDataset(adminUid: string): Promise<{ seeded: boole
 
     for (const m of demoMaintenance) {
       const { id, ...mPayload } = m;
-      batch2.set(doc(db, 'maintenanceRecords', id), {
+      setDocById('maintenanceRecords', id, {
         ...mPayload,
         isDemo: true,
         createdAt: serverTimestamp(),
@@ -560,7 +532,7 @@ export async function seedDemoDataset(adminUid: string): Promise<{ seeded: boole
       });
     }
 
-    batch2.set(doc(db, 'waitlists', `eq_digital_microscope_${today}_demo_researcher_elena`), {
+    setDocById('waitlists', `eq_digital_microscope_${today}_demo_researcher_elena`, {
       equipmentId: 'eq_digital_microscope',
       equipmentName: 'Digital Microscope',
       userId: 'demo_researcher_elena',
@@ -575,7 +547,7 @@ export async function seedDemoDataset(adminUid: string): Promise<{ seeded: boole
       updatedAt: serverTimestamp(),
     });
 
-    batch2.set(doc(db, 'notifications', 'demo_notif_admin_1'), {
+    setDocById('notifications', 'demo_notif_admin_1', {
       userId: adminUid,
       title: '3 Pending Booking Requests Awaiting Review',
       message: 'Sample demo reservations for Digital Microscope, Spectrophotometer, and Analytical Balance are ready for approval testing.',
@@ -586,7 +558,7 @@ export async function seedDemoDataset(adminUid: string): Promise<{ seeded: boole
       createdAt: serverTimestamp(),
     });
 
-    batch2.set(doc(db, 'notifications', 'demo_notif_admin_2'), {
+    setDocById('notifications', 'demo_notif_admin_2', {
       userId: adminUid,
       title: 'Utilization Threshold Reached: Centrifuge Machine',
       message: 'LAB-CEN-002 reached 528h / 500h service interval. Preventive inspection scheduled.',
@@ -597,30 +569,26 @@ export async function seedDemoDataset(adminUid: string): Promise<{ seeded: boole
       createdAt: serverTimestamp(),
     });
 
-    batch2.set(doc(db, 'meta', 'demoState'), {
+    setDocById('meta', 'demoState', {
       demoSeeded: true,
       seededBy: adminUid,
       updatedAt: serverTimestamp(),
     });
 
-    await batch2.commit();
     return { seeded: true, count: demoEquipment.length };
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, stepPath);
+    handleFirestoreError(error, OperationType.WRITE, 'demoSeed');
   }
 }
 
 export async function clearDemoDataset(adminUid: string): Promise<void> {
   try {
     await purgeExistingDemoDocs(adminUid);
-
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'meta', 'demoState'), {
+    setDocById('meta', 'demoState', {
       demoSeeded: false,
       seededBy: adminUid,
       updatedAt: serverTimestamp(),
     });
-    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, 'clearDemoDataset');
   }

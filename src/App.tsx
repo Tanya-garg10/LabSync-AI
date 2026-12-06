@@ -1,21 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import {
-  collection,
-  doc,
-  limit,
-  onSnapshot,
-  query,
-  where,
-} from 'firebase/firestore';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  auth,
-  db,
-  googleProvider,
-  handleFirestoreError,
-  OperationType,
-} from './lib/firebase';
+import { clearLocalDb, getDocById, listDocs, subscribeDb } from './lib/localDb';
 import { clearDemoDataset, seedDemoDataset } from './lib/seedDemoData';
 import { ensureUserProfile, markNotificationRead } from './services/labService';
 import {
@@ -29,7 +14,6 @@ import {
   UserRole,
   WaitlistEntry,
 } from './types/lab';
-import { AuthPortal } from './components/AuthPortal';
 import { AppShell } from './components/AppShell';
 import { DashboardView } from './components/DashboardView';
 import { EquipmentModule } from './components/EquipmentModule';
@@ -43,18 +27,23 @@ import { AdminConsoleView } from './components/AdminConsoleView';
 import { ProfileView } from './components/ProfileView';
 import { FloatingAssistant } from './components/FloatingAssistant';
 
+// Local mode: a single on-device administrator profile. No sign-in required.
+const LOCAL_IDENTITY = {
+  uid: 'local_admin',
+  displayName: 'Lab Administrator',
+  email: 'admin@labsync.local',
+  emailVerified: true,
+};
+
 export default function App() {
-  const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [ready, setReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [effectiveRole, setEffectiveRole] = useState<UserRole>('researcher');
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
 
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
   const [selectedEquipment, setSelectedEquipment] = useState<Equipment | null>(null);
 
-  // Live Firestore collections
+  // Local collections (persisted in localStorage)
   const [equipment, setEquipment] = useState<Equipment[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [maintenanceRecords, setMaintenanceRecords] = useState<MaintenanceRecord[]>([]);
@@ -65,6 +54,8 @@ export default function App() {
   const [dataLoading, setDataLoading] = useState(true);
   const [seedingBusy, setSeedingBusy] = useState(false);
   const autoSeedAttemptedRef = React.useRef(false);
+  const profileRef = useRef<UserProfile | null>(null);
+  profileRef.current = profile;
 
   // Modals & Toasts
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
@@ -84,195 +75,100 @@ export default function App() {
     []
   );
 
-  // Store pending registration metadata across signInWithPopup
-  const pendingRegMetaRef = React.useRef<{
-    displayName: string;
-    department: string;
-    requestedRole: UserRole;
-  } | null>(null);
+  const loadCollections = useCallback(() => {
+    const current = profileRef.current;
+    if (!current) return;
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
-      if (user) {
-        try {
-          const loadedProfile = await ensureUserProfile(
-            user,
-            pendingRegMetaRef.current || undefined
-          );
-          pendingRegMetaRef.current = null;
-          setProfile(loadedProfile);
-          setEffectiveRole(loadedProfile.role);
-        } catch (err) {
-          setAuthError(err instanceof Error ? err.message : 'Unable to load user profile.');
-        }
-      } else {
-        setProfile(null);
-        setEffectiveRole('researcher');
-        setEquipment([]);
-        setBookings([]);
-        setMaintenanceRecords([]);
-        setWaitlists([]);
-        setNotifications([]);
-        setUsersList([]);
-        autoSeedAttemptedRef.current = false;
-      }
-      setAuthReady(true);
-    });
-    return unsubscribe;
+    const eq = listDocs<Equipment>('equipment');
+    eq.sort((a, b) => a.equipmentCode.localeCompare(b.equipmentCode));
+    setEquipment(eq);
+
+    const bk = listDocs<Booking>('bookings');
+    bk.sort((a, b) => `${b.date}${b.startTime}`.localeCompare(`${a.date}${a.startTime}`));
+    setBookings(bk);
+
+    setMaintenanceRecords(listDocs<MaintenanceRecord>('maintenanceRecords'));
+
+    const isAdminAccount = current.role === 'admin';
+    const wl = isAdminAccount
+      ? listDocs<WaitlistEntry>('waitlists')
+      : listDocs<WaitlistEntry>('waitlists').filter((w) => w.userId === current.uid);
+    setWaitlists(wl);
+
+    const notifs = listDocs<NotificationItem>('notifications')
+      .filter((n) => n.userId === current.uid)
+      .sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
+    setNotifications(notifs);
+
+    const meta = getDocById<{ demoSeeded?: boolean }>('meta', 'demoState');
+    const seeded = meta?.demoSeeded === true;
+    setDemoSeeded(seeded);
+
+    if (isAdminAccount) {
+      const users = listDocs<UserProfile>('users');
+      setUsersList(users);
+    } else {
+      setUsersList([]);
+    }
+
+    setDataLoading(false);
+
+    // First run: seed the sample dataset automatically for the admin
+    if (isAdminAccount && !meta && !autoSeedAttemptedRef.current) {
+      autoSeedAttemptedRef.current = true;
+      setSeedingBusy(true);
+      seedDemoDataset(current.uid)
+        .catch((err) => console.error('Initial lab seed failed:', err))
+        .finally(() => setSeedingBusy(false));
+    }
   }, []);
 
-  // Subscribe to profile updates
+  // Initialize local profile, then keep collections in sync with localDb writes
   useEffect(() => {
-    if (!authReady || !firebaseUser) return;
-    const uid = firebaseUser.uid;
-    const unsub = onSnapshot(
-      doc(db, 'users', uid),
-      (snap) => {
-        if (snap.exists()) {
-          const updated = { id: snap.id, ...(snap.data() as Omit<UserProfile, 'id'>) };
-          setProfile(updated);
-        }
-      },
-      (error) => handleFirestoreError(error, OperationType.GET, `users/${uid}`)
-    );
-    return unsub;
-  }, [authReady, firebaseUser]);
+    let cancelled = false;
 
-  // Subscribe to shared & scoped collections when authenticated
-  useEffect(() => {
-    if (!authReady || !firebaseUser || !profile) return;
-    setDataLoading(true);
-    const uid = profile.uid;
-    const isAdminAccount = profile.role === 'admin';
+    ensureUserProfile(LOCAL_IDENTITY)
+      .then((loadedProfile) => {
+        if (cancelled) return;
+        setProfile(loadedProfile);
+        setEffectiveRole(loadedProfile.role);
+        setReady(true);
+      })
+      .catch((err) => {
+        console.error('Failed to initialize local profile:', err);
+        setReady(true);
+      });
 
-    const unsubEq = onSnapshot(
-      query(collection(db, 'equipment'), limit(100)),
-      (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Equipment, 'id'>) }));
-        list.sort((a, b) => a.equipmentCode.localeCompare(b.equipmentCode));
-        setEquipment(list);
-        setDataLoading(false);
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'equipment')
-    );
-
-    const unsubBookings = onSnapshot(
-      query(collection(db, 'bookings'), limit(100)),
-      (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Booking, 'id'>) }));
-        list.sort((a, b) => `${b.date}${b.startTime}`.localeCompare(`${a.date}${a.startTime}`));
-        setBookings(list);
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'bookings')
-    );
-
-    const unsubMaint = onSnapshot(
-      query(collection(db, 'maintenanceRecords'), limit(100)),
-      (snap) => {
-        const list = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<MaintenanceRecord, 'id'>),
-        }));
-        setMaintenanceRecords(list);
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'maintenanceRecords')
-    );
-
-    const waitlistQuery = isAdminAccount
-      ? query(collection(db, 'waitlists'), limit(100))
-      : query(collection(db, 'waitlists'), where('userId', '==', uid), limit(50));
-
-    const unsubWaitlist = onSnapshot(
-      waitlistQuery,
-      (snap) => {
-        const list = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<WaitlistEntry, 'id'>),
-        }));
-        setWaitlists(list);
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'waitlists')
-    );
-
-    const unsubNotifs = onSnapshot(
-      query(collection(db, 'notifications'), where('userId', '==', uid), limit(50)),
-      (snap) => {
-        const list = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<NotificationItem, 'id'>),
-        }));
-        list.sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
-        setNotifications(list);
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'notifications')
-    );
-
-    const unsubMeta = onSnapshot(
-      doc(db, 'meta', 'demoState'),
-      (snap) => {
-        const seeded = snap.exists() && snap.data()?.demoSeeded === true;
-        setDemoSeeded(seeded);
-        if (!snap.exists() && isAdminAccount && !autoSeedAttemptedRef.current) {
-          autoSeedAttemptedRef.current = true;
-          setSeedingBusy(true);
-          seedDemoDataset(uid)
-            .catch((err) => console.error('Initial lab seed failed:', err))
-            .finally(() => setSeedingBusy(false));
-        }
-      },
-      (error) => handleFirestoreError(error, OperationType.GET, 'meta/demoState')
-    );
-
-    let unsubUsers: (() => void) | undefined;
-    if (isAdminAccount) {
-      unsubUsers = onSnapshot(
-        query(collection(db, 'users'), limit(100)),
-        (snap) => {
-          const list = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<UserProfile, 'id'>),
-          }));
-          setUsersList(list);
-        },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'users')
-      );
-    }
+    const unsub = subscribeDb(() => {
+      const current = profileRef.current;
+      if (!current) return;
+      // Refresh profile doc in case role/details changed
+      const fresh = getDocById<Omit<UserProfile, 'id'>>('users', current.uid);
+      if (fresh) {
+        const { id, ...data } = fresh;
+        setProfile({ id, ...data } as UserProfile);
+      }
+      loadCollections();
+    });
 
     return () => {
-      unsubEq();
-      unsubBookings();
-      unsubMaint();
-      unsubWaitlist();
-      unsubNotifs();
-      unsubMeta();
-      if (unsubUsers) unsubUsers();
+      cancelled = true;
+      unsub();
     };
-  }, [authReady, firebaseUser, profile?.uid, profile?.role]);
+  }, [loadCollections]);
 
-  const handleSignIn = async (registrationMeta?: {
-    displayName: string;
-    department: string;
-    requestedRole: UserRole;
-  }) => {
-    setAuthLoading(true);
-    setAuthError(null);
-    pendingRegMetaRef.current = registrationMeta || null;
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      pendingRegMetaRef.current = null;
-      const msg = err instanceof Error ? err.message : 'Google authentication failed.';
-      setAuthError(msg);
-    } finally {
-      setAuthLoading(false);
+  // Initial collection load once profile is ready
+  useEffect(() => {
+    if (ready && profile) {
+      setDataLoading(true);
+      loadCollections();
     }
-  };
+  }, [ready, profile?.uid, profile?.role, loadCollections]);
 
   const handleLogout = async () => {
-    await signOut(auth);
-    setActiveSection('dashboard');
-    setSelectedEquipment(null);
+    // Local mode has no accounts — "sign out" resets the on-device dataset.
+    clearLocalDb();
+    window.location.reload();
   };
 
   const handleSeedDemo = async () => {
@@ -316,7 +212,7 @@ export default function App() {
     await Promise.all(unread.map((n) => markNotificationRead(n.id)));
   };
 
-  if (!authReady) {
+  if (!ready || !profile) {
     return (
       <div className="min-h-screen bg-[#111827] text-[#F9FAFB] flex items-center justify-center p-6">
         <div className="space-y-3 text-center">
@@ -324,12 +220,6 @@ export default function App() {
           <p className="text-xs font-mono text-[#9CA3AF]">Initializing LabSync AI...</p>
         </div>
       </div>
-    );
-  }
-
-  if (!firebaseUser || !profile) {
-    return (
-      <AuthPortal onSignIn={handleSignIn} loading={authLoading} authError={authError} />
     );
   }
 
@@ -347,7 +237,7 @@ export default function App() {
             onClick={handleLogout}
             className="px-4 py-2 bg-[#84CC16] text-[#111827] text-xs font-bold rounded-xl cursor-pointer"
           >
-            Sign Out
+            Reset Local Data
           </button>
         </div>
       </div>
