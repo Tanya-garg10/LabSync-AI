@@ -1,104 +1,105 @@
-# LabSync AI – Intelligent Laboratory Resource Management Platform
+# LabSync AI
 
-**Smarter Labs. Better Research. Zero Scheduling Conflicts.**
+**Intelligent Laboratory Resource Management Platform**
 
-LabSync AI is a full-stack scientific laboratory resource management platform built for universities, research institutes, and multi-user laboratories. It unifies equipment inventory, atomic conflict-free booking, interactive scheduling, grounded Gemini AI experiment matching, Recharts utilization analytics, maintenance tracking, smart waitlists, and role-based administration.
+LabSync AI is a full-stack web application for managing scientific laboratory resources — equipment inventory, conflict-free booking, scheduling, maintenance tracking, and AI-powered experiment matching. Built for universities, research institutes, and multi-user labs.
 
-**Stack:** React 19 · TypeScript · Vite · Express · Firebase (Auth + Firestore) · Tailwind CSS v4 · Recharts · `@google/genai` · Three.js
+## Features
 
----
+- **Role-based access** — Researcher, Lab Administrator, and Maintenance Technician roles with Firebase Auth
+- **Equipment inventory** — Searchable catalog with specs, locations, status, and images
+- **Smart booking** — Atomic conflict prevention using Firestore transactions and 30-minute slot locks
+- **Interactive calendar** — Day, week, and month views with filters
+- **AI assistant** — Gemini-powered natural-language equipment recommendations via `/api/ai/assistant`
+- **Analytics** — Booking trends, utilization charts, and equipment health metrics (Recharts)
+- **Maintenance management** — Fault reports, service scheduling, and work orders
+- **Waitlist & notifications** — Auto waitlisting for busy equipment and in-app alerts
+- **Demo data** — One-click sample dataset for trying the app
 
-## Core Modules
+## Tech Stack
 
-1. **Authentication & Role-Based Access Control**
-   - Firebase Authentication (Google Sign-In).
-   - Three roles enforced in the UI and Firestore Security Rules: `Researcher`, `Laboratory Administrator`, and `Maintenance Technician`.
-   - Profile management and admin-approved role elevation workflow.
-2. **Researcher & Role Dashboards**
-   - Total bookings, upcoming approved reservations, available equipment, pending requests, recent lab activity, recommended instruments, and service alerts.
-3. **Equipment Inventory Management**
-   - Searchable and filterable catalog of scientific instrumentation with unique equipment codes, locations, technical specs, operating instructions, booking duration limits, service dates, usage hours, and maintenance history.
-   - Full Create / Edit / Delete capabilities for Laboratory Administrators.
-4. **Smart Booking Engine (Atomic Conflict Prevention)**
-   - Validates start/end times, duration bounds, and equipment operational status (`Available` / `In Use` vs `Under Maintenance` / `Offline`).
-   - Prevents overlapping approved bookings via deterministic 30-minute `bookingSlots` lock documents claimed inside a Firestore `runTransaction`.
-   - Enforces non-self-approval in Firestore Security Rules.
-5. **Interactive Laboratory Calendar**
-   - Day, Week, and Month views with equipment and status filters, color-coded reservation blocks, availability indicators, and clickable booking inspection.
-6. **LabSync Assistant (Grounded Gemini API)**
-   - Server-side `/api/ai/assistant` route powered by `@google/genai` (`gemini-4-hydrogen`).
-   - Matches natural-language experiment requirements strictly against live Firestore `equipment` and `bookings` records, explicitly distinguishing advisory recommendations from confirmed reservations.
-7. **Utilization Analytics**
-   - Live Recharts visualizations (`AreaChart`, `BarChart`, `PieChart`) computed directly from Firestore records: booking trends over time, usage hours vs maintenance thresholds, peak booking hours, status distribution, most booked, and least utilized equipment.
-8. **Maintenance & Equipment Health**
-   - Fault reporting (all roles), service scheduling, technician work order progression, usage-hour threshold maintenance recommendations, and transparent health scoring.
-9. **Smart Waitlist & Notifications**
-   - Duplicate-free deterministic waitlist queue (`{equipmentId}_{date}_{userId}`), admin slot-availability dispatch, and real-time in-app notifications.
+| Layer | Technology |
+|---|---|
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS v4 |
+| Backend | Express (integrated with Vite dev server) |
+| Database | Firebase Firestore |
+| Auth | Firebase Authentication (Google Sign-In) |
+| AI | Google Gemini (`@google/genai`) |
+| Charts | Recharts |
+| 3D | Three.js |
 
----
+## Project Structure
 
-## Firestore Data Architecture
+```
+├── server.ts                  # Express server + API routes + Vite integration
+├── firestore.rules            # Firestore security rules
+├── firebase-applet-config.json # Firebase client config
+├── firebase-blueprint.json    # Firestore schema blueprint
+├── security_spec.md           # Authorization model documentation
+└── src/
+    ├── App.tsx                # Root component & routing
+    ├── components/            # UI views (Dashboard, Calendar, Booking, etc.)
+    ├── lib/                   # Firebase setup, booking utils, demo seeding
+    ├── services/              # Firestore data access layer
+    └── types/                 # TypeScript type definitions
+```
 
-- `/users/{userId}` — Private user profiles & RBAC role assignments (isolated to owner & admins).
-- `/equipment/{equipmentId}` — Scientific instrument inventory and operational metrics.
-- `/bookings/{bookingId}` — Reservation requests and approval lifecycle states.
-- `/bookingSlots/{slotId}` — Atomic 30-minute lock documents (`{equipmentId}_{date}_{slotIndex}`) preventing double-bookings.
-- `/maintenanceRecords/{recordId}` — Fault reports, calibrations, and scheduled service logs.
-- `/waitlists/{waitlistId}` — Deterministic waitlist entries (`{equipmentId}_{date}_{userId}`).
-- `/notifications/{notificationId}` — User-scoped real-time notifications.
-- `/meta/{docId}` — Demo dataset state sentinel.
-
-Security rules live in `firestore.rules` (see `security_spec.md` for the authorization model and `firebase-blueprint.json` for the schema blueprint).
-
----
-
-## Local Setup & Running
+## Getting Started
 
 ### Prerequisites
 
 - Node.js 20+ (or Bun)
-- A Firebase project with Firestore enabled
+- A Firebase project with Firestore and Google Sign-In enabled
 
-### Steps
+### Setup
 
-1. **Install dependencies** (Bun or npm — `bun.lock` is the committed lockfile):
+1. **Clone the repo and install dependencies:**
    ```bash
-   bun install
-   # or: npm install
+   git clone https://github.com/Tanya-garg10/LabSync-AI.git
+   cd LabSync-AI
+   bun install        # or: npm install
    ```
-2. **Configure environment variables:**
-   Copy `.env.example` to `.env` and set:
-   - `GEMINI_API_KEY` — required for the LabSync Assistant (server-side only; never expose it in frontend bundles).
-   - `APP_URL` — optional; the public URL of the deployment (used for self-referential links).
 
-   Firebase client configuration resides in `firebase-applet-config.json` — replace it with your own project's config.
-3. **Deploy Firestore Security Rules** (once per project):
+2. **Configure environment variables:**
+   ```bash
+   cp .env.example .env
+   ```
+   Then edit `.env`:
+   ```env
+   GEMINI_API_KEY="your-gemini-api-key"
+   APP_URL="http://localhost:3000"
+   ```
+
+3. **Add your Firebase config:**
+   Replace `firebase-applet-config.json` with the config from your Firebase project (Project Settings → Your apps → SDK setup).
+
+4. **Deploy Firestore rules** (once):
    ```bash
    firebase deploy --only firestore:rules
    ```
-   Or paste `firestore.rules` into the Firebase Console → Firestore → Rules.
-4. **Run development server** (Express + Vite integrated, port `3000`):
+
+5. **Run the app:**
    ```bash
-   bun run dev
-   # or: npm run dev
+   bun run dev        # or: npm run dev
    ```
-   Open http://localhost:3000
-5. **Build for production:**
-   ```bash
-   bun run build
-   bun start
-   # or: npm run build && npm start
-   ```
-6. **Typecheck & lint:**
-   ```bash
-   npm run lint              # tsc --noEmit (TypeScript typecheck)
-   npx eslint firestore.rules  # lint Firestore security rules
-   ```
+   Open [http://localhost:3000](http://localhost:3000)
 
-> **Note:** If Firestore queries fail with a `FAILED_PRECONDITION` / missing-index error, create the required composite indexes via the link in the error message or the Firebase Console → Firestore → Indexes.
+### Scripts
 
----
+| Command | Description |
+|---|---|
+| `bun run dev` / `npm run dev` | Start dev server (Express + Vite, port 3000) |
+| `bun run build` / `npm run build` | Production build |
+| `bun start` / `npm start` | Serve production build |
+| `npm run lint` | TypeScript typecheck (`tsc --noEmit`) |
+| `npx eslint firestore.rules` | Lint Firestore security rules |
 
-## Demo Data Workflow
+## Demo Mode
 
-Once signed in as a Laboratory Administrator, use **Load Sample Lab Data** on the Dashboard to populate 8 sample scientific instruments, demo researchers/technicians, reservations across statuses, maintenance records, waitlist entries, and notifications. Click **Clear Demo Data** at any time to remove all `isDemo: true` records and transition to live institutional records.
+Sign in and, as a **Laboratory Administrator**, click **Load Sample Lab Data** on the dashboard to populate 8 sample instruments, demo users, bookings, maintenance records, and notifications. Use **Clear Demo Data** to reset.
+
+## Firestore Collections
+
+`users` · `equipment` · `bookings` · `bookingSlots` · `maintenanceRecords` · `waitlists` · `notifications` · `meta`
+
+See `security_spec.md` for the authorization model and `firebase-blueprint.json` for the full schema.
