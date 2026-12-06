@@ -94,6 +94,66 @@ LabSync AI is a full-stack web application for managing scientific laboratory re
 | `npm run lint` | TypeScript typecheck (`tsc --noEmit`) |
 | `npx eslint firestore.rules` | Lint Firestore security rules |
 
+## Deployment
+
+LabSync AI runs as a single Node.js server — in production it serves the built `dist/` frontend and the `/api/*` routes from the same process. Any Node host works; **Render** or **Railway** are the easiest options.
+
+### Required environment variables
+
+| Variable | Required | Description |
+|---|---|---|
+| `GEMINI_API_KEY` | Yes | Google Gemini API key (server-side only) |
+| `APP_URL` | Recommended | Your deployed URL, e.g. `https://labsync.onrender.com` |
+| `PORT` | Auto | Set automatically by the host |
+| `NODE_ENV` | Auto | Set to `production` |
+
+### Deploy on Render (recommended)
+
+1. Push this repo to GitHub (already done).
+2. Go to [render.com](https://render.com) → **New → Web Service** → connect your repo.
+3. Use these settings:
+   - **Build Command:** `npm install && npm run build`
+   - **Start Command:** `npm start`
+   - **Environment:** Node
+4. Under **Environment Variables**, add `GEMINI_API_KEY` and `APP_URL` (use the URL Render gives you, e.g. `https://labsync-ai.onrender.com`).
+5. Deploy. First deploy takes a few minutes.
+
+> **Note:** Render's free tier sleeps after inactivity — the first request after idle takes ~30s to wake up.
+
+### Deploy on Railway / any Node host
+
+```bash
+npm install
+npm run build
+NODE_ENV=production GEMINI_API_KEY="..." APP_URL="https://your-domain.com" npm start
+```
+
+The server listens on `0.0.0.0:$PORT` and serves both the API and the SPA.
+
+### Deploy on a VPS (with nginx)
+
+```bash
+# On the server
+git clone https://github.com/Tanya-garg10/LabSync-AI.git
+cd LabSync-AI
+npm install
+npm run build
+# Run with a process manager:
+npm install -g pm2
+pm2 start npm --name labsync -- start
+pm2 save && pm2 startup
+```
+
+Then point nginx at `localhost:3000` and set `APP_URL` to your domain.
+
+### Pre-deployment checklist
+
+- [ ] `GEMINI_API_KEY` set as an environment variable (never commit `.env`)
+- [ ] Firebase project created; `firebase-applet-config.json` contains your project's config
+- [ ] Firestore Security Rules deployed: `firebase deploy --only firestore:rules`
+- [ ] Google Sign-In provider enabled in Firebase Console → Authentication
+- [ ] `APP_URL` set to your production domain
+
 ## Demo Mode
 
 Sign in and, as a **Laboratory Administrator**, click **Load Sample Lab Data** on the dashboard to populate 8 sample instruments, demo users, bookings, maintenance records, and notifications. Use **Clear Demo Data** to reset.
