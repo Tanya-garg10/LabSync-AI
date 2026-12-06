@@ -103,9 +103,10 @@ LabSync AI runs as a single Node.js server — in production it serves the built
 | Variable | Required | Description |
 |---|---|---|
 | `GEMINI_API_KEY` | Yes | Google Gemini API key (server-side only) |
-| `APP_URL` | Recommended | Your deployed URL, e.g. `https://labsync.onrender.com` |
 | `PORT` | Auto | Set automatically by the host |
 | `NODE_ENV` | Auto | Set to `production` |
+
+Firebase config is bundled in `firebase-applet-config.json` — no env vars needed for Firebase itself.
 
 ### Deploy on Render (recommended)
 
@@ -113,9 +114,7 @@ LabSync AI runs as a single Node.js server — in production it serves the built
 
 1. Push this repo to GitHub (already done).
 2. Go to [render.com](https://render.com) → **New → Blueprint** → connect your repo.
-3. Render reads `render.yaml` and creates the service. When prompted, enter:
-   - `GEMINI_API_KEY` — your Gemini API key
-   - `APP_URL` — your Render URL (e.g. `https://labsync-ai.onrender.com`; set after first deploy if unknown)
+3. Render reads `render.yaml` and creates the service. When prompted, enter your `GEMINI_API_KEY`.
 4. Apply and wait for the deploy to finish.
 
 **Option B — Manual:**
@@ -125,7 +124,7 @@ LabSync AI runs as a single Node.js server — in production it serves the built
    - **Build Command:** `npm install && npm run build`
    - **Start Command:** `npm start`
    - **Environment:** Node
-3. Under **Environment Variables**, add `GEMINI_API_KEY` and `APP_URL` (use the URL Render gives you, e.g. `https://labsync-ai.onrender.com`).
+3. Under **Environment Variables**, add `GEMINI_API_KEY`.
 4. Deploy. First deploy takes a few minutes.
 
 > **Note:** Render's free tier sleeps after inactivity — the first request after idle takes ~30s to wake up.
@@ -135,7 +134,7 @@ LabSync AI runs as a single Node.js server — in production it serves the built
 ```bash
 npm install
 npm run build
-NODE_ENV=production GEMINI_API_KEY="..." APP_URL="https://your-domain.com" npm start
+NODE_ENV=production GEMINI_API_KEY="..." npm start
 ```
 
 The server listens on `0.0.0.0:$PORT` and serves both the API and the SPA.
@@ -162,7 +161,7 @@ Then point nginx at `localhost:3000` and set `APP_URL` to your domain.
 - [ ] Firebase project created; `firebase-applet-config.json` contains your project's config
 - [ ] Firestore Security Rules deployed: `firebase deploy --only firestore:rules`
 - [ ] Google Sign-In provider enabled in Firebase Console → Authentication
-- [ ] `APP_URL` set to your production domain
+- [ ] Production domain added to Firebase Console → Authentication → Authorized domains
 
 ## Demo Mode
 
