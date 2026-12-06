@@ -109,14 +109,24 @@ LabSync AI runs as a single Node.js server — in production it serves the built
 
 ### Deploy on Render (recommended)
 
+**Option A — Blueprint (one-click):**
+
 1. Push this repo to GitHub (already done).
-2. Go to [render.com](https://render.com) → **New → Web Service** → connect your repo.
-3. Use these settings:
+2. Go to [render.com](https://render.com) → **New → Blueprint** → connect your repo.
+3. Render reads `render.yaml` and creates the service. When prompted, enter:
+   - `GEMINI_API_KEY` — your Gemini API key
+   - `APP_URL` — your Render URL (e.g. `https://labsync-ai.onrender.com`; set after first deploy if unknown)
+4. Apply and wait for the deploy to finish.
+
+**Option B — Manual:**
+
+1. Go to [render.com](https://render.com) → **New → Web Service** → connect your repo.
+2. Use these settings:
    - **Build Command:** `npm install && npm run build`
    - **Start Command:** `npm start`
    - **Environment:** Node
-4. Under **Environment Variables**, add `GEMINI_API_KEY` and `APP_URL` (use the URL Render gives you, e.g. `https://labsync-ai.onrender.com`).
-5. Deploy. First deploy takes a few minutes.
+3. Under **Environment Variables**, add `GEMINI_API_KEY` and `APP_URL` (use the URL Render gives you, e.g. `https://labsync-ai.onrender.com`).
+4. Deploy. First deploy takes a few minutes.
 
 > **Note:** Render's free tier sleeps after inactivity — the first request after idle takes ~30s to wake up.
 
