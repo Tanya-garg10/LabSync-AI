@@ -1,0 +1,81 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --bg-charcoal: #111827;
+    --surface-obsidian: #0B101B;
+    --surface-panel: #161F30;
+    --accent-lime: #84CC16;
+    --accent-violet: #6366F1;
+    --text-soft: #F9FAFB;
+    --text-muted: #9CA3AF;
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #111827;
+    color: #F9FAFB;
+    overflow-x: hidden;
+  }
+
+  select,
+  select option,
+  select optgroup {
+    background-color: #111827;
+    color: #F9FAFB;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-mono, .tabular-nums {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Spatial grid & precision surface helpers */
+.bg-spatial-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.glass-panel {
+  background: rgba(17, 24, 39, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.glass-surface {
+  background: linear-gradient(145deg, rgba(25, 34, 52, 0.85), rgba(15, 21, 35, 0.92));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Custom precision scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0B101B;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #273449;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #84CC16;
+}

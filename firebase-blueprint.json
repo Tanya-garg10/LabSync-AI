@@ -1,0 +1,556 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated laboratory member profile and role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["researcher", "admin", "technician"]
+        },
+        "requestedRole": {
+          "type": "string",
+          "enum": ["researcher", "admin", "technician"]
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "department", "role", "requestedRole", "isActive", "isDemo", "createdAt", "updatedAt"]
+    },
+    "Equipment": {
+      "title": "Equipment",
+      "description": "Scientific laboratory instrument inventory record.",
+      "type": "object",
+      "properties": {
+        "equipmentCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Imaging & Microscopy",
+            "Separation & Prep",
+            "Spectroscopy & Optics",
+            "Additive Manufacturing",
+            "Molecular Biology",
+            "Metrology & Analytical",
+            "Electronics & Signal",
+            "Materials Testing"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Available", "In Use", "Under Maintenance", "Offline"]
+        },
+        "operatingInstructions": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "specs": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "minBookingMinutes": {
+          "type": "integer"
+        },
+        "maxBookingMinutes": {
+          "type": "integer"
+        },
+        "usageHours": {
+          "type": "number"
+        },
+        "maintenanceThresholdHours": {
+          "type": "number"
+        },
+        "lastServiceDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "nextServiceDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "equipmentCode",
+        "name",
+        "category",
+        "description",
+        "location",
+        "status",
+        "operatingInstructions",
+        "specs",
+        "minBookingMinutes",
+        "maxBookingMinutes",
+        "usageHours",
+        "maintenanceThresholdHours",
+        "lastServiceDate",
+        "nextServiceDate",
+        "imageUrl",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Equipment reservation request and lifecycle state.",
+      "type": "object",
+      "properties": {
+        "equipmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "equipmentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "startTime": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "maxLength": 5
+        },
+        "endTime": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "maxLength": 5
+        },
+        "startMinutes": {
+          "type": "integer"
+        },
+        "endMinutes": {
+          "type": "integer"
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Approved", "Rejected", "Cancelled", "Completed"]
+        },
+        "rejectionReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "equipmentId",
+        "equipmentName",
+        "userId",
+        "userName",
+        "date",
+        "startTime",
+        "endTime",
+        "startMinutes",
+        "endMinutes",
+        "purpose",
+        "status",
+        "rejectionReason",
+        "reviewedBy",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BookingSlot": {
+      "title": "BookingSlot",
+      "description": "Atomic 30-minute reservation lock preventing overlapping approved bookings.",
+      "type": "object",
+      "properties": {
+        "equipmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "slotIndex": {
+          "type": "integer"
+        },
+        "bookingId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["equipmentId", "date", "slotIndex", "bookingId", "createdAt"]
+    },
+    "MaintenanceRecord": {
+      "title": "MaintenanceRecord",
+      "description": "Equipment fault report, calibration, or scheduled service log.",
+      "type": "object",
+      "properties": {
+        "equipmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "equipmentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Scheduled Service", "Fault Report", "Calibration", "Emergency Repair"]
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["Low", "Medium", "High", "Critical"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Open", "Scheduled", "In Progress", "Resolved"]
+        },
+        "reportedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reportedByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "assignedTo": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "scheduledDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "resolvedDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "equipmentId",
+        "equipmentName",
+        "type",
+        "severity",
+        "title",
+        "description",
+        "status",
+        "reportedBy",
+        "reportedByName",
+        "assignedTo",
+        "scheduledDate",
+        "resolvedDate",
+        "notes",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WaitlistEntry": {
+      "title": "WaitlistEntry",
+      "description": "Smart waitlist request for an occupied or unavailable instrument slot.",
+      "type": "object",
+      "properties": {
+        "equipmentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "equipmentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "preferredStartTime": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "maxLength": 5
+        },
+        "preferredEndTime": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "maxLength": 5
+        },
+        "purpose": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Waiting", "Notified", "Fulfilled", "Cancelled"]
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "equipmentId",
+        "equipmentName",
+        "userId",
+        "userName",
+        "date",
+        "preferredStartTime",
+        "preferredEndTime",
+        "purpose",
+        "status",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification for booking, maintenance, and waitlist events.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "booking_submitted",
+            "booking_approved",
+            "booking_rejected",
+            "booking_cancelled",
+            "reservation_approaching",
+            "maintenance_scheduled",
+            "waitlist_available",
+            "fault_reported"
+          ]
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "relatedId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "isDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "title", "message", "category", "read", "relatedId", "isDemo", "createdAt"]
+    },
+    "MetaFlag": {
+      "title": "MetaFlag",
+      "description": "Workspace metadata flag for demo dataset tracking.",
+      "type": "object",
+      "properties": {
+        "demoSeeded": {
+          "type": "boolean"
+        },
+        "seededBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["demoSeeded", "seededBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles and RBAC role assignments."
+    },
+    "/equipment/{equipmentId}": {
+      "schema": { "$ref": "#/entities/Equipment" },
+      "description": "Laboratory equipment catalog and operational metrics."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Equipment reservation requests and approval states."
+    },
+    "/bookingSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/BookingSlot" },
+      "description": "Atomic 30-minute lock slots preventing overlapping approved bookings."
+    },
+    "/maintenanceRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/MaintenanceRecord" },
+      "description": "Equipment maintenance logs, service schedules, and fault reports."
+    },
+    "/waitlists/{waitlistId}": {
+      "schema": { "$ref": "#/entities/WaitlistEntry" },
+      "description": "Equipment waitlist queue keyed deterministically by equipment, date, and user."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User-scoped real-time notifications."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/MetaFlag" },
+      "description": "Workspace configuration and demo dataset state."
+    }
+  }
+}

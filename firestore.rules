@@ -1,0 +1,494 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'tanyagarg5315@gmail.com';
+    }
+
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        isBootstrappedAdmin() ||
+        (hasUserDoc() && userDoc().role == 'admin')
+      );
+    }
+
+    function isTechnician() {
+      return isEmailVerified() && hasUserDoc() && userDoc().role == 'technician';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeStr(t) {
+      return t is string && t.size() == 5 && t.matches('^\\d{2}:\\d{2}$');
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'department', 'role',
+          'requestedRole', 'isActive', 'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'department', 'role',
+          'requestedRole', 'isActive', 'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.department is string && data.department.size() <= 120 &&
+        data.role in ['researcher', 'admin', 'technician'] &&
+        data.requestedRole in ['researcher', 'admin', 'technician'] &&
+        data.isActive is bool &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEquipment(data) {
+      return data.keys().hasAll([
+          'equipmentCode', 'name', 'category', 'description', 'location',
+          'status', 'operatingInstructions', 'specs', 'minBookingMinutes',
+          'maxBookingMinutes', 'usageHours', 'maintenanceThresholdHours',
+          'lastServiceDate', 'nextServiceDate', 'imageUrl', 'isDemo',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'equipmentCode', 'name', 'category', 'description', 'location',
+          'status', 'operatingInstructions', 'specs', 'minBookingMinutes',
+          'maxBookingMinutes', 'usageHours', 'maintenanceThresholdHours',
+          'lastServiceDate', 'nextServiceDate', 'imageUrl', 'isDemo',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.equipmentCode is string && data.equipmentCode.size() >= 2 && data.equipmentCode.size() <= 32 && data.equipmentCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.category in [
+          'Imaging & Microscopy',
+          'Separation & Prep',
+          'Spectroscopy & Optics',
+          'Additive Manufacturing',
+          'Molecular Biology',
+          'Metrology & Analytical',
+          'Electronics & Signal',
+          'Materials Testing'
+        ] &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.location is string && data.location.size() <= 120 &&
+        data.status in ['Available', 'In Use', 'Under Maintenance', 'Offline'] &&
+        data.operatingInstructions is string && data.operatingInstructions.size() <= 2000 &&
+        data.specs is string && data.specs.size() <= 600 &&
+        data.minBookingMinutes is int && data.minBookingMinutes >= 15 && data.minBookingMinutes <= 240 &&
+        data.maxBookingMinutes is int && data.maxBookingMinutes >= data.minBookingMinutes && data.maxBookingMinutes <= 1440 &&
+        data.usageHours is number && data.usageHours >= 0 && data.usageHours <= 1000000 &&
+        data.maintenanceThresholdHours is number && data.maintenanceThresholdHours > 0 && data.maintenanceThresholdHours <= 1000000 &&
+        data.lastServiceDate is string && data.lastServiceDate.size() <= 32 &&
+        data.nextServiceDate is string && data.nextServiceDate.size() <= 32 &&
+        data.imageUrl is string && data.imageUrl.size() <= 300 &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'equipmentId', 'equipmentName', 'userId', 'userName', 'date',
+          'startTime', 'endTime', 'startMinutes', 'endMinutes', 'purpose',
+          'status', 'rejectionReason', 'reviewedBy', 'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'equipmentId', 'equipmentName', 'userId', 'userName', 'date',
+          'startTime', 'endTime', 'startMinutes', 'endMinutes', 'purpose',
+          'status', 'rejectionReason', 'reviewedBy', 'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.equipmentId) &&
+        data.equipmentName is string && data.equipmentName.size() >= 1 && data.equipmentName.size() <= 120 &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        isValidDateStr(data.date) &&
+        isValidTimeStr(data.startTime) &&
+        isValidTimeStr(data.endTime) &&
+        data.startMinutes is int && data.startMinutes >= 0 && data.startMinutes < 1440 &&
+        data.endMinutes is int && data.endMinutes > data.startMinutes && data.endMinutes <= 1440 &&
+        data.purpose is string && data.purpose.size() >= 3 && data.purpose.size() <= 500 &&
+        data.status in ['Pending', 'Approved', 'Rejected', 'Cancelled', 'Completed'] &&
+        data.rejectionReason is string && data.rejectionReason.size() <= 300 &&
+        data.reviewedBy is string && data.reviewedBy.size() <= 128 &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBookingSlot(data) {
+      return data.keys().hasAll(['equipmentId', 'date', 'slotIndex', 'bookingId', 'createdAt']) &&
+        data.keys().hasOnly(['equipmentId', 'date', 'slotIndex', 'bookingId', 'createdAt']) &&
+        isValidId(data.equipmentId) &&
+        isValidDateStr(data.date) &&
+        data.slotIndex is int && data.slotIndex >= 0 && data.slotIndex < 48 &&
+        isValidId(data.bookingId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMaintenance(data) {
+      return data.keys().hasAll([
+          'equipmentId', 'equipmentName', 'type', 'severity', 'title',
+          'description', 'status', 'reportedBy', 'reportedByName', 'assignedTo',
+          'scheduledDate', 'resolvedDate', 'notes', 'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'equipmentId', 'equipmentName', 'type', 'severity', 'title',
+          'description', 'status', 'reportedBy', 'reportedByName', 'assignedTo',
+          'scheduledDate', 'resolvedDate', 'notes', 'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.equipmentId) &&
+        data.equipmentName is string && data.equipmentName.size() >= 1 && data.equipmentName.size() <= 120 &&
+        data.type in ['Scheduled Service', 'Fault Report', 'Calibration', 'Emergency Repair'] &&
+        data.severity in ['Low', 'Medium', 'High', 'Critical'] &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.status in ['Open', 'Scheduled', 'In Progress', 'Resolved'] &&
+        isValidId(data.reportedBy) &&
+        data.reportedByName is string && data.reportedByName.size() >= 1 && data.reportedByName.size() <= 100 &&
+        data.assignedTo is string && data.assignedTo.size() <= 128 &&
+        data.scheduledDate is string && data.scheduledDate.size() <= 32 &&
+        data.resolvedDate is string && data.resolvedDate.size() <= 32 &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWaitlist(data) {
+      return data.keys().hasAll([
+          'equipmentId', 'equipmentName', 'userId', 'userName', 'date',
+          'preferredStartTime', 'preferredEndTime', 'purpose', 'status',
+          'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'equipmentId', 'equipmentName', 'userId', 'userName', 'date',
+          'preferredStartTime', 'preferredEndTime', 'purpose', 'status',
+          'isDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.equipmentId) &&
+        data.equipmentName is string && data.equipmentName.size() >= 1 && data.equipmentName.size() <= 120 &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        isValidDateStr(data.date) &&
+        isValidTimeStr(data.preferredStartTime) &&
+        isValidTimeStr(data.preferredEndTime) &&
+        data.purpose is string && data.purpose.size() <= 400 &&
+        data.status in ['Waiting', 'Notified', 'Fulfilled', 'Cancelled'] &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'userId', 'title', 'message', 'category', 'read', 'relatedId', 'isDemo', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'title', 'message', 'category', 'read', 'relatedId', 'isDemo', 'createdAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        data.category in [
+          'booking_submitted',
+          'booking_approved',
+          'booking_rejected',
+          'booking_cancelled',
+          'reservation_approaching',
+          'maintenance_scheduled',
+          'waitlist_available',
+          'fault_reported'
+        ] &&
+        data.read is bool &&
+        data.relatedId is string && data.relatedId.size() <= 128 &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMetaFlag(data) {
+      return data.keys().hasAll(['demoSeeded', 'seededBy', 'updatedAt']) &&
+        data.keys().hasOnly(['demoSeeded', 'seededBy', 'updatedAt']) &&
+        data.demoSeeded is bool &&
+        data.seededBy is string && data.seededBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    // 4. Collection Match Blocks
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isEmailVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner(userId) &&
+            incoming().uid == request.auth.uid &&
+            incoming().isDemo == false &&
+            (isBootstrappedAdmin() || incoming().role == 'researcher')
+          ) ||
+          (isAdmin() && incoming().isDemo == true)
+        );
+      allow update: if isEmailVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'requestedRole', 'updatedAt'])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'role', 'requestedRole', 'isActive', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin() && existing().isDemo == true;
+    }
+
+    match /equipment/{equipmentId} {
+      allow get: if isSignedIn() && isValidId(equipmentId);
+      allow list: if isSignedIn();
+      allow create: if isValidId(equipmentId) &&
+        isValidEquipment(incoming()) &&
+        isAdmin() &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(equipmentId) &&
+        isValidEquipment(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isTechnician() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'lastServiceDate', 'nextServiceDate', 'usageHours', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(equipmentId) && isAdmin();
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId);
+      allow list: if isSignedIn();
+      allow create: if isEmailVerified() &&
+        isValidId(bookingId) &&
+        isValidBooking(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/equipment/$(incoming().equipmentId)) &&
+        (
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().status == 'Pending' &&
+            incoming().reviewedBy == '' &&
+            incoming().rejectionReason == '' &&
+            incoming().isDemo == false &&
+            get(/databases/$(database)/documents/equipment/$(incoming().equipmentId)).data.status in ['Available', 'In Use']
+          ) ||
+          (isAdmin() && incoming().isDemo == true)
+        );
+      allow update: if isEmailVerified() &&
+        isValidId(bookingId) &&
+        isValidBooking(incoming()) &&
+        incoming().equipmentId == existing().equipmentId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Researcher cancels their own Pending or Approved booking
+          (
+            existing().userId == request.auth.uid &&
+            existing().status in ['Pending', 'Approved'] &&
+            incoming().status == 'Cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Action: Admin approves, rejects, completes, or cancels another user's booking (prevents self-approval)
+          (
+            isAdmin() &&
+            existing().userId != request.auth.uid &&
+            existing().status in ['Pending', 'Approved'] &&
+            (
+              (existing().status == 'Pending' && incoming().status in ['Approved', 'Rejected']) ||
+              (existing().status == 'Approved' && incoming().status in ['Completed', 'Cancelled'])
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'reviewedBy', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(bookingId) && (
+        isAdmin() ||
+        (isEmailVerified() && existing().userId == request.auth.uid && existing().status == 'Pending')
+      );
+    }
+
+    match /bookingSlots/{slotId} {
+      allow get: if isSignedIn() && isValidId(slotId);
+      allow list: if isSignedIn();
+      allow create: if isEmailVerified() &&
+        isValidId(slotId) &&
+        isValidBookingSlot(incoming()) &&
+        isAdmin() &&
+        incoming().createdAt == request.time &&
+        slotId == incoming().equipmentId + '_' + incoming().date + '_' + string(incoming().slotIndex) &&
+        getAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.status == 'Approved';
+      allow delete: if isEmailVerified() &&
+        isValidId(slotId) &&
+        (
+          isAdmin() ||
+          get(/databases/$(database)/documents/bookings/$(existing().bookingId)).data.userId == request.auth.uid
+        );
+    }
+
+    match /maintenanceRecords/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId);
+      allow list: if isSignedIn();
+      allow create: if isEmailVerified() &&
+        isValidId(recordId) &&
+        isValidMaintenance(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/equipment/$(incoming().equipmentId)) &&
+        (
+          (
+            incoming().reportedBy == request.auth.uid &&
+            incoming().isDemo == false &&
+            (isAdmin() || isTechnician() || (incoming().type == 'Fault Report' && incoming().status == 'Open'))
+          ) ||
+          (isAdmin() && incoming().isDemo == true)
+        );
+      allow update: if isEmailVerified() &&
+        isValidId(recordId) &&
+        isValidMaintenance(incoming()) &&
+        incoming().equipmentId == existing().equipmentId &&
+        incoming().reportedBy == existing().reportedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || isTechnician()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'severity', 'assignedTo', 'scheduledDate', 'resolvedDate', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    match /waitlists/{waitlistId} {
+      allow get: if isSignedIn() && isValidId(waitlistId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isEmailVerified() &&
+        isValidId(waitlistId) &&
+        isValidWaitlist(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/equipment/$(incoming().equipmentId)) &&
+        (
+          (
+            incoming().userId == request.auth.uid &&
+            waitlistId == incoming().equipmentId + '_' + incoming().date + '_' + request.auth.uid &&
+            incoming().status == 'Waiting' &&
+            incoming().isDemo == false
+          ) ||
+          (isAdmin() && incoming().isDemo == true)
+        );
+      allow update: if isEmailVerified() &&
+        isValidId(waitlistId) &&
+        isValidWaitlist(incoming()) &&
+        incoming().equipmentId == existing().equipmentId &&
+        incoming().userId == existing().userId &&
+        incoming().date == existing().date &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().userId == request.auth.uid &&
+            existing().status in ['Waiting', 'Notified'] &&
+            incoming().status == 'Cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(waitlistId) && (isAdmin() || (isEmailVerified() && existing().userId == request.auth.uid));
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isEmailVerified() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().createdAt == request.time &&
+        (incoming().userId == request.auth.uid || isAdmin() || isTechnician());
+      allow update: if isEmailVerified() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notificationId) && (
+        isAdmin() || (isEmailVerified() && existing().userId == request.auth.uid)
+      );
+    }
+
+    match /meta/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow create, update: if isAdmin() && isValidId(docId) && isValidMetaFlag(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+  }
+}
